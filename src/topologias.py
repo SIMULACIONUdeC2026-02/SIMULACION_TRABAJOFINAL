@@ -122,6 +122,27 @@ def _validar_proporcion(nombre: str, valor) -> None:
         )
 
 
+def _validar_servicio_uniforme(nombre_min: str, minimo, nombre_max: str, maximo) -> None:
+    """Valida los límites de un servicio uniforme [min, max] con min >= 0, max > 0 y min < max."""
+    if not _es_numero(minimo) or minimo < 0:
+        raise ValueError(
+            f"{nombre_min} debe ser un número mayor o igual a 0, recibido: {minimo!r}"
+        )
+    _validar_numero_positivo(nombre_max, maximo)
+    if minimo >= maximo:
+        raise ValueError(f"{nombre_min} debe ser menor que {nombre_max}")
+
+
+def _validar_reparticion(reparticion) -> None:
+    """Lanza ValueError si *reparticion* no es una estrategia válida para colas múltiples."""
+    reparticiones_validas = ("round_robin", "aleatoria", "mas_corta")
+    if reparticion not in reparticiones_validas:
+        raise ValueError(
+            f"reparticion debe ser una de {reparticiones_validas}, "
+            f"recibido: {reparticion!r}"
+        )
+
+
 def _verificar_estabilidad(lambda_por_hora, media_servicio, n_servidores,
                            estacion: str | None = None) -> None:
     """
@@ -481,25 +502,14 @@ def _secuencial_colas_multiples(
     _validar_numero_positivo("lambda_por_hora", lambda_por_hora)
     _validar_entero_minimo("n_servidores_recepcion", n_servidores_recepcion)
 
-    if not _es_numero(min_servicio_recepcion) or min_servicio_recepcion < 0:
-        raise ValueError(
-            "min_servicio_recepcion debe ser un número mayor o igual a 0, "
-            f"recibido: {min_servicio_recepcion!r}"
-        )
-    _validar_numero_positivo("max_servicio_recepcion", max_servicio_recepcion)
-    if min_servicio_recepcion >= max_servicio_recepcion:
-        raise ValueError(
-            "min_servicio_recepcion debe ser menor que max_servicio_recepcion"
-        )
+    _validar_servicio_uniforme(
+        "min_servicio_recepcion", min_servicio_recepcion,
+        "max_servicio_recepcion", max_servicio_recepcion,
+    )
 
     _validar_entero_minimo("n_servidores_cajas", n_servidores_cajas, minimo=2)
 
-    reparticiones_validas = ("round_robin", "aleatoria", "mas_corta")
-    if reparticion not in reparticiones_validas:
-        raise ValueError(
-            f"reparticion debe ser una de {reparticiones_validas}, "
-            f"recibido: {reparticion!r}"
-        )
+    _validar_reparticion(reparticion)
 
     if medias_servicio_cajas is not None and media_servicio_cajas is not None:
         raise ValueError(
@@ -597,43 +607,217 @@ def _secuencial_colas_multiples(
 
 
 # --------------------------------------------------------------------------
-# Secuencial: clientes preferenciales · Responsable: (asignar)
+# Secuencial: clientes preferenciales · Responsable: Edwin
 # --------------------------------------------------------------------------
 
-def _secuencial_preferencial(**parametros) -> dict:
+def _secuencial_preferencial(
+    *,
+    lambda_por_hora: int | float = 18,
+    n_servidores_triaje: int = 1,
+    media_servicio_triaje: int | float = 2,
+    n_servidores_especialistas: int = 2,
+    media_servicio_especialistas: int | float = 5,
+    proporcion_preferenciales: int | float = 0.3,
+    duracion_minutos: int | float = 480,
+    semilla: int = 77,
+) -> dict:
     """
-    Variante 3: método secuencial, clientes preferenciales en la segunda estación.
+    Variante 3 (Método 2): método secuencial, clientes preferenciales en la segunda estación.
 
-    Con los valores por defecto debe reproducir
+    Con los valores por defecto reproduce
     examples/configs_ejemplo/07_secuencial_preferencial.json
     (triaje: 1 servidor exponencial de media 2 → especialistas: 2 servidores
     exponenciales de media 5, colas "preferencial" con cantidad 2;
     λ = 18/h, proporción 0.3, semilla 77).
+
+    Args:
+        lambda_por_hora: llegadas por hora (proceso de Poisson), mayor que 0.
+        n_servidores_triaje: servidores en triaje, entero >= 1.
+        media_servicio_triaje: tiempo medio de servicio en triaje (exponencial), > 0.
+        n_servidores_especialistas: servidores en especialistas, entero >= 1.
+        media_servicio_especialistas: tiempo medio de servicio en especialistas (exponencial), > 0.
+        proporcion_preferenciales: fracción de clientes preferenciales en (0, 1).
+        duracion_minutos: duración de la simulación en minutos, > 0.
+        semilla: semilla entera del generador aleatorio.
+
+    Returns:
+        Configuración válida según el contrato de entrada (config.validar_config).
     """
-    raise NotImplementedError(
-        "La combinación metodo='secuencial', "
-        "variante='colas_multiples_preferencial_multiples_servidores' "
-        "aún no está implementada."
+    # --- Validación de parámetros --------------------------------------------
+    _validar_numero_positivo("lambda_por_hora", lambda_por_hora)
+    _validar_entero_minimo("n_servidores_triaje", n_servidores_triaje)
+    _validar_numero_positivo("media_servicio_triaje", media_servicio_triaje)
+    _validar_entero_minimo("n_servidores_especialistas", n_servidores_especialistas)
+    _validar_numero_positivo("media_servicio_especialistas", media_servicio_especialistas)
+    _validar_proporcion("proporcion_preferenciales", proporcion_preferenciales)
+    _validar_numero_positivo("duracion_minutos", duracion_minutos)
+    _validar_semilla(semilla)
+
+    # --- Validación de estabilidad por estación ------------------------------
+    _verificar_estabilidad(
+        lambda_por_hora, media_servicio_triaje, n_servidores_triaje,
+        estacion="triaje",
+    )
+    _verificar_estabilidad(
+        lambda_por_hora, media_servicio_especialistas, n_servidores_especialistas,
+        estacion="especialistas",
     )
 
+    # --- Configuración completa ----------------------------------------------
+    return {
+        "simulacion": {
+            "nombre": "Método 2 - Preferencial",
+            "metodo": "secuencial",
+            "duracion_minutos": duracion_minutos,
+            "semilla": semilla,
+            "llegada": {
+                "distribucion": "poisson",
+                "lambda_por_hora": lambda_por_hora,
+            },
+            "clientes_preferenciales": {
+                "proporcion": proporcion_preferenciales,
+            },
+            "estacion_entrada": "triaje",
+        },
+        "estaciones": [
+            {
+                "id": "triaje",
+                "servidores": _servidores_exponenciales(
+                    n_servidores_triaje, media_servicio_triaje, prefijo="t"
+                ),
+                "colas": {
+                    "tipo": "unica",
+                    "cantidad": 1,
+                },
+                "salidas": [
+                    {"hacia": "especialistas", "probabilidad": 1.0},
+                ],
+            },
+            {
+                "id": "especialistas",
+                "servidores": _servidores_exponenciales(
+                    n_servidores_especialistas, media_servicio_especialistas, prefijo="e"
+                ),
+                "colas": {
+                    "tipo": "preferencial",
+                    "cantidad": 2,
+                },
+                "salidas": [],
+            },
+        ],
+    }
+
 
 # --------------------------------------------------------------------------
-# Secuencial: colas múltiples con servidor único · Responsable: (asignar)
+# Secuencial: colas múltiples con servidor único · Responsable: Edwin
 # --------------------------------------------------------------------------
 
-def _secuencial_servidor_unico(**parametros) -> dict:
+def _secuencial_servidor_unico(
+    *,
+    lambda_por_hora: int | float = 15,
+    n_servidores_filtro: int = 1,
+    media_servicio_filtro: int | float = 1,
+    n_colas_taquilla: int = 3,
+    min_servicio_taquilla: int | float = 2,
+    max_servicio_taquilla: int | float = 4,
+    reparticion: str = "aleatoria",
+    duracion_minutos: int | float = 480,
+    semilla: int = 88,
+) -> dict:
     """
-    Variante 4: método secuencial, varias colas y un solo servidor en la segunda estación.
+    Variante 4 (Método 2): método secuencial, varias colas y un solo servidor en la segunda estación.
 
-    Con los valores por defecto debe reproducir
+    Con los valores por defecto reproduce
     examples/configs_ejemplo/08_secuencial_servidor_unico.json
     (filtro: 1 servidor exponencial de media 1 → taquilla: 1 servidor
     uniforme [2, 4] con id "s_unico", 3 colas "aleatoria"; λ = 15/h, semilla 88).
+
+    Args:
+        lambda_por_hora: llegadas por hora (proceso de Poisson), mayor que 0.
+        n_servidores_filtro: servidores en filtro, entero >= 1.
+        media_servicio_filtro: tiempo medio de servicio en filtro (exponencial), > 0.
+        n_colas_taquilla: número de colas en taquilla, entero >= 2.
+        min_servicio_taquilla: límite inferior del servicio uniforme en taquilla (>= 0).
+        max_servicio_taquilla: límite superior del servicio uniforme en taquilla (> min).
+        reparticion: estrategia de reparto en taquilla ("round_robin", "aleatoria", "mas_corta").
+        duracion_minutos: duración de la simulación en minutos, > 0.
+        semilla: semilla entera del generador aleatorio.
+
+    Returns:
+        Configuración válida según el contrato de entrada (config.validar_config).
     """
-    raise NotImplementedError(
-        "La combinación metodo='secuencial', "
-        "variante='colas_multiples_servidor_unico' aún no está implementada."
+    # --- Validación de parámetros --------------------------------------------
+    _validar_numero_positivo("lambda_por_hora", lambda_por_hora)
+    _validar_entero_minimo("n_servidores_filtro", n_servidores_filtro)
+    _validar_numero_positivo("media_servicio_filtro", media_servicio_filtro)
+    _validar_entero_minimo("n_colas_taquilla", n_colas_taquilla, minimo=2)
+    _validar_servicio_uniforme(
+        "min_servicio_taquilla", min_servicio_taquilla,
+        "max_servicio_taquilla", max_servicio_taquilla,
     )
+    _validar_reparticion(reparticion)
+    _validar_numero_positivo("duracion_minutos", duracion_minutos)
+    _validar_semilla(semilla)
+
+    # --- Validación de estabilidad por estación ------------------------------
+    _verificar_estabilidad(
+        lambda_por_hora, media_servicio_filtro, n_servidores_filtro,
+        estacion="filtro",
+    )
+    media_taquilla = (min_servicio_taquilla + max_servicio_taquilla) / 2
+    _verificar_estabilidad(
+        lambda_por_hora, media_taquilla, 1,
+        estacion="taquilla",
+    )
+
+    # --- Configuración completa ----------------------------------------------
+    return {
+        "simulacion": {
+            "nombre": "Método 2 - Colas múltiples, servidor único",
+            "metodo": "secuencial",
+            "duracion_minutos": duracion_minutos,
+            "semilla": semilla,
+            "llegada": {
+                "distribucion": "poisson",
+                "lambda_por_hora": lambda_por_hora,
+            },
+            "estacion_entrada": "filtro",
+        },
+        "estaciones": [
+            {
+                "id": "filtro",
+                "servidores": _servidores_exponenciales(
+                    n_servidores_filtro, media_servicio_filtro, prefijo="f"
+                ),
+                "colas": {
+                    "tipo": "unica",
+                    "cantidad": 1,
+                },
+                "salidas": [
+                    {"hacia": "taquilla", "probabilidad": 1.0},
+                ],
+            },
+            {
+                "id": "taquilla",
+                "servidores": [
+                    {
+                        "id": "s_unico",
+                        "servicio": {
+                            "tipo": "uniforme",
+                            "min": min_servicio_taquilla,
+                            "max": max_servicio_taquilla,
+                        },
+                    }
+                ],
+                "colas": {
+                    "tipo": "multiple",
+                    "cantidad": n_colas_taquilla,
+                    "reparticion": reparticion,
+                },
+                "salidas": [],
+            },
+        ],
+    }
 
 
 # ==========================================================================
