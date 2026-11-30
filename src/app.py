@@ -15,11 +15,21 @@ if _RAIZ_PROYECTO not in sys.path:
 
 from src.config import validar_config  # noqa: E402
 from src.engine import simular  # noqa: E402
+from src.estilo import (  # noqa: E402
+    AMARILLO, CIAN, aplicar_estilo, cabecera, cajetin, estacion_dibujable, estilo_figura,
+)
+from src.estilo import estacion as ficha_estacion  # noqa: E402
 
 
 TIPOS_COLA = {"Única": "unica", "Múltiple": "multiple", "Preferencial": "preferencial"}
 DIRECTORIO_EJEMPLOS = Path(_RAIZ_PROYECTO) / "examples" / "configs_ejemplo"
-COLUMNAS_ESTACION = ["Estación", "Espera promedio (min)","Atención promedio (min)","Cola promedio","Cola máxima", "Cola más larga"] 
+COLUMNAS_ESTACION = ["Estación", "Espera promedio (min)","Atención promedio (min)","Cola promedio","Cola máxima", "Cola más larga"]
+# Formato de la tabla por estación: solo cambia cómo se ven los números (2 decimales),
+# los valores del DataFrame siguen completos.
+FORMATO_TABLA_ESTACION = {
+    columna: st.column_config.NumberColumn(format="%.2f")
+    for columna in ("Espera promedio (min)", "Atención promedio (min)", "Cola promedio")
+}
 
 def _capturar_servicio(prefijo: str, numero: int) -> dict:
     """Captura la distribución de servicio configurada para un servidor."""
@@ -318,13 +328,25 @@ def mostrar_resultados(resultado: dict | None = None) -> None:
     c_sistema = sistema.get("clientes_promedio_en_sistema")
     atendidos = sistema.get("clientes_totales_atendidos")
 
+    if metricas:
+        datos_corrida = resultado.get("resultado", resultado)
+        cajetin([
+            ("Simulación", datos_corrida.get("simulacion_id", "—")),
+            ("Duración total", f"{datos_corrida.get('duracion_total_minutos', 0):.1f} min"),
+            ("Estaciones", str(len(metricas.get("por_estacion", {})))),
+            ("Servidores", str(sum(len(e.get("por_servidor", {})) for e in metricas.get("por_estacion", {}).values()))),
+        ])
+
     metrica_1, metrica_2, metrica_3 = st.columns(3)
     metrica_1.metric("Tiempo promedio en sistema", f"{t_sistema:.2f} min" if t_sistema is not None else "—")
     metrica_2.metric("Clientes promedio en sistema", f"{c_sistema:.2f}" if c_sistema is not None else "—")
     metrica_3.metric("Clientes atendidos", str(atendidos) if atendidos is not None else "—")
 
     st.subheader("Resumen por estación")
-    st.dataframe(tabla_por_estacion(metricas) if metricas else pd.DataFrame(columns=COLUMNAS_ESTACION), hide_index=True, width="stretch")
+    st.dataframe(
+        tabla_por_estacion(metricas) if metricas else pd.DataFrame(columns=COLUMNAS_ESTACION),
+        hide_index=True, width="stretch", column_config=FORMATO_TABLA_ESTACION,
+    )
 
     por_estacion = metricas.get("por_estacion", {})
     colas, servidores = st.columns(2)
@@ -344,15 +366,26 @@ def mostrar_resultados(resultado: dict | None = None) -> None:
             por_cola = datos_estacion.get("por_cola", {})
             cola_mas_larga = datos_estacion.get("cola_mas_larga")
             fig_colas = crear_grafica_comparacion_colas(por_cola, cola_mas_larga)
-            st.plotly_chart(fig_colas)
+            # Solo para mostrarla: colores del tema por métrica (la leyenda sigue
+            # coincidiendo) sin tocar el borde ni la ★ de la cola más larga.
+            for traza, color in zip(fig_colas.data, (CIAN, AMARILLO)):
+                traza.marker.color = color
+            st.plotly_chart(estilo_figura(fig_colas))
             if cola_mas_larga:
                 st.caption(f"Cola más larga en {estacion_sel}: **{cola_mas_larga}**")
         else:
             fig_vacia = crear_grafica_comparacion_colas()
-            st.plotly_chart(fig_vacia)
+            st.plotly_chart(estilo_figura(fig_vacia))
 
     with servidores:
         mostrar_utilizacion_servidores(por_estacion)
+
+    dibujables = {e: d for e, d in por_estacion.items() if estacion_dibujable(d)}
+    if dibujables:
+        st.subheader("Esquema de cada estación")
+        st.caption("Llegadas → colas (celdas llenas = longitud máxima) → servidores (anillo = utilización).")
+        for numero, (estacion_id, datos) in enumerate(dibujables.items(), start=1):
+            ficha_estacion(numero, estacion_id, datos)
 
 
 def capturar_configuracion() -> dict:
@@ -417,7 +450,8 @@ def capturar_configuracion() -> dict:
 
 def main() -> None:
     st.set_page_config(page_title="Simulación de colas", page_icon="📊", layout="wide")
-    st.title("Simulación de sistemas de colas")
+    aplicar_estilo()
+    cabecera()
     st.write("Configura un escenario y revisa cómo se presentan los resultados de la simulación.")
     configuracion_tab, resultados_tab = st.tabs(["Configuración", "Resultados"])
 
