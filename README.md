@@ -217,17 +217,17 @@ otro equipo revisa sus Pull Requests.
 | Integrante | GitHub | Aportes principales |
 |---|---|---|
 | Cristóbal Padilla Ruiz (líder) | @Cristobal1234 | Primera versión del motor (cola única) |
-| Vladimir Precia [CONFIRMAR] | @VladDracula2312 | Método secuencial, colas múltiples, clientes preferenciales y `simular(config)` (#30, #32, #39, #40, #43) |
-| Samir Otero | @coleto12 [CONFIRMAR] | Validación contra el ejercicio 5.13 (#49) |
+| Vlad | @VladDracula2312 | Método secuencial, colas múltiples, clientes preferenciales y `simular(config)` (#30, #32, #39, #40, #43) |
+| Samir Otero | @coleto12 | Validación contra el ejercicio 5.13 (#49) |
 
 **Topologías**
 
 | Integrante | GitHub | Aportes principales |
 |---|---|---|
-| Cristina Orozco (líder y gestión del proyecto) | @Crisiszzz07 | Contratos de entrada y salida, `validar_config` y `validar_resultado`, tabla de despacho de variantes, variante 03, integración del estilo visual, tests en CI y revisión de PRs |
-| Valeria [CONFIRMAR] | @7Val07 | Variantes secuenciales 05 y 06 (#50) |
-| Edwin Cañas [CONFIRMAR] | @Wittiry443 | Variantes secuenciales 07 y 08 (#52) |
-| Pedro Eli Olarte | @pdEliOlarte | Ejemplos del Método 1 y variantes paralelas 02 y 04 [CONFIRMAR cuando entren] |
+| Cristina Parra (líder y gestión del proyecto) | @Crisiszzz07 | Contratos de entrada y salida, `validar_config` y `validar_resultado`, tabla de despacho de variantes, variante 03, integración del estilo visual, tests en CI y revisión de PRs |
+| Valeria Silva (gestión del proyecto) | @7Val07 | Variantes secuenciales 05 y 06 (#50) |
+| Edwin Cañas  | @Wittiry443 | Variantes secuenciales 07 y 08 (#52) |
+| Pedro Eli Olarte | @pdEliOlarte | Ejemplos del Método 1 y variantes paralelas 02 y 04 |
 
 **Métricas**
 
@@ -235,7 +235,7 @@ otro equipo revisa sus Pull Requests.
 |---|---|---|
 | Adrián Angulo (líder) | @Adrianco205 | Longitud de colas y cola más larga (#16), documentación de métricas, resultados de ejemplo |
 | Samuel Molina Romero | @TheOnemoxh | Métricas del sistema completo y `calcular_metricas` (#17, #46) |
-| Carroco [CONFIRMAR] | @carrodrigueco | Utilización y tiempo ocioso por servidor (#15, #36) |
+| Carlos Rodríguez | @carrodrigueco | Utilización y tiempo ocioso por servidor (#15, #36) |
 
 **UI**
 
@@ -244,7 +244,7 @@ otro equipo revisa sus Pull Requests.
 | Gabriel Lombana (líder) | @GabrielLombana1 | Formulario de configuración, selector de escenarios y pruebas de la interfaz con los 8 escenarios (#42, #47) |
 | Diego Moreno Vergara | @dieg0move03 | Gráfica de comparación de colas (#21, #38) |
 | Esteban Ávila | @Esteban-Avila | Tabla resumen por estación (#20, #41) |
-| Camilo [CONFIRMAR] | @KmiloDLP | Vista de utilización por servidor (#22, #42) |
+| Camilo  | @KmiloDLP | Vista de utilización por servidor (#22, #42) |
 
 ## Cómo trabajamos
 
