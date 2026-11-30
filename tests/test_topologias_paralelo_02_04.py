@@ -77,6 +77,13 @@ def test_02_n_colas_invalido_lanza_value_error(valor):
         _construir_multiples(n_colas=valor)
 
 
+@pytest.mark.parametrize("n_servidores,n_colas", [(3, 2), (2, 3), (4, 2)])
+def test_02_n_colas_distinto_de_n_servidores_lanza_value_error(n_servidores, n_colas):
+    """En colas múltiples con múltiples servidores debe haber una cola por servidor."""
+    with pytest.raises(ValueError, match="n_colas"):
+        _construir_multiples(n_servidores=n_servidores, n_colas=n_colas)
+
+
 @pytest.mark.parametrize("valor", ["fifo", "", None, 123])
 def test_02_reparticion_invalida_lanza_value_error(valor):
     """reparticion debe ser 'round_robin', 'mas_corta' o 'aleatoria'."""

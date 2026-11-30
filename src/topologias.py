@@ -249,6 +249,11 @@ def _paralelo_colas_multiples(
     # --- Validación de parámetros --------------------------------------------
     _validar_entero_minimo("n_servidores", n_servidores, minimo=2)
     _validar_entero_minimo("n_colas", n_colas, minimo=2)
+    if n_colas != n_servidores:
+        raise ValueError(
+            f"n_colas ({n_colas}) debe ser igual a n_servidores ({n_servidores}) "
+            "en la variante de colas múltiples con múltiples servidores"
+        )
     _validar_numero_positivo("lambda_por_hora", lambda_por_hora)
     _validar_numero_positivo("media_servicio", media_servicio)
     _validar_numero_positivo("duracion_minutos", duracion_minutos)
