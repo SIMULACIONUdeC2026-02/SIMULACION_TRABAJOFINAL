@@ -47,6 +47,44 @@ calcular L dan lo mismo (lo comprueba `tests/test_metrics.py`). Si quedan
 clientes dentro al final, o salen después de `T`, la integración es más fiel
 porque los cuenta.
 
+## Cálculo de ocio (Issue #15)
+
+La estación se identifica por su `id` de texto (`estacion_id` en cada parada).
+Dentro de cada estación, un servidor se identifica por su posición, empezando
+por 1, en la lista `servidores` de la configuración. Esa posición es
+`servidor_asignado` en las paradas y se refleja en las claves `servidor_N` del
+resultado; no se usa el `id` de texto del servidor para indexar estas métricas.
+
+Para cada servidor, el intervalo de atención de una parada va de
+`tiempo_inicio_servicio` a `tiempo_fin_servicio`. El tiempo ocupado suma los
+minutos de esos intervalos que caen dentro de `[0, T]`, donde
+`T = duracion_total_minutos`. Los huecos antes del primer servicio, entre el fin
+de un servicio y el inicio del siguiente, y después del último servicio son
+minutos ociosos. En particular, el hueco entre servicios refleja el tiempo
+muerto del servidor mientras no tiene un cliente que atender, por ejemplo, el
+tiempo hasta la llegada del siguiente cliente cuando la cola está vacía.
+
+| Métrica | Función | Fórmula |
+|---|---|---|
+| `tiempo_ocioso_minutos` | `calculo_ocioso_servidor()` | `T - tiempo_ocupado_en_[0,T]` |
+| `utilizacion` | `calculo_ocioso_servidor()` | `tiempo_ocupado_en_[0,T] / T`, equivalente a `(T - tiempo_ocioso_minutos) / T` |
+| `clientes_atendidos` por servidor | `calculo_ocioso_servidor()` | paradas asignadas a ese servidor cuyo `tiempo_fin_servicio` está definido y es `<= T` |
+| `por_servidor` | `calculo_ocioso_estacion()` | una entrada `servidor_N` por cada posición de la lista `servidores` de la estación |
+
+Los intervalos se recortan a `[0, T]`: un servicio que termina después de `T`
+solo aporta el tramo hasta `T`, y uno que empieza en o después de `T` no aporta
+tiempo ocupado. Si `tiempo_fin_servicio` es `null`, se considera que el servicio
+sigue activo hasta `T`. Ese servicio no cuenta como atendido, porque no terminó
+dentro de la simulación. Un servicio que termina exactamente en `T` sí cuenta
+como atendido. Un cliente que sigue en cola (`tiempo_inicio_servicio: null` y
+`servidor_asignado: null`) no ocupa ningún servidor.
+
+`calculo_ocioso_estacion()` incluye también a los servidores sin servicios:
+para ellos `tiempo_ocioso_minutos = T`, `utilizacion = 0` y
+`clientes_atendidos = 0`. Ambas funciones reciben `duracion_total_minutos`, que
+debe ser mayor que 0 (`ValueError` en caso contrario). `paradas_por_estacion()`
+reúne las paradas filtrando por el `estacion_id` de texto.
+
 ## Colas (Issue #16)
 
 Una cola se identifica con `(estacion_id, cola_asignada)`. Un cliente está en
