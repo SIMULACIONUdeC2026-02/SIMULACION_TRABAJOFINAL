@@ -17,6 +17,7 @@ from src.config import validar_config  # noqa: E402
 from src.engine import simular  # noqa: E402
 from src.estilo import (  # noqa: E402
     AMARILLO, CIAN, aplicar_estilo, cabecera, cajetin, estacion_dibujable, estilo_figura,
+    vista_previa,
 )
 from src.estilo import estacion as ficha_estacion  # noqa: E402
 
@@ -467,6 +468,8 @@ def main() -> None:
         else:
             config = json.loads((DIRECTORIO_EJEMPLOS / ejemplo).read_text(encoding="utf-8"))
 
+        mostrar_vista_previa(config)
+
         col_generar, col_simular = st.columns(2)
         if col_generar.button("Generar JSON", key="generar_configuracion"):
             errores = validar_config(config)
@@ -482,6 +485,18 @@ def main() -> None:
 
     with resultados_tab:
         mostrar_resultados()
+
+
+def mostrar_vista_previa(config: dict) -> None:
+    """Dibuja el sistema configurado antes de simular, si la configuración es válida."""
+    st.subheader("Vista previa del sistema")
+    if validar_config(config):
+        st.caption("La vista previa aparece cuando la configuración es válida. "
+                   "Usa Generar JSON para ver qué falta.")
+        return
+    vista_previa(config)
+    st.caption("Llegadas → colas → servidores (S1, S2…). Las flechas entre estaciones "
+               "muestran la probabilidad de cada ruta.")
 
 
 def ejecutar_y_guardar(config: dict) -> None:

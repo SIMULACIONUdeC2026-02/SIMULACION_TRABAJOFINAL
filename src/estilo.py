@@ -17,11 +17,12 @@ Cómo se usa desde app.py
     cotas([("Tiempo en el sistema", "6.90", "min"), ...])
     estacion(1, "triaje", datos)     # datos = metricas["por_estacion"]["triaje"]
     estilo_figura(fig)               # antes de st.plotly_chart; no cambia títulos ni datos
+    vista_previa(config)             # esquema del sistema antes de simular (config válida)
 
 Qué entrega cada equipo a esta capa
     - Métricas (Equipo 3): el diccionario de métricas del contrato (docs/contratos.md).
     - Engine (Equipo 1): el resultado, para el cajetín (simulacion_id, duración total).
-    - Topologías (Equipo 2): la configuración, si se quiere mostrar semilla o método.
+    - Topologías (Equipo 2): la configuración, para la vista previa del sistema.
 
 Las fuentes (Barlow) se cargan desde Google Fonts; sin conexión se usan fuentes
 del sistema parecidas y la interfaz sigue siendo legible.
@@ -163,6 +164,16 @@ color:var(--linea);opacity:.85;width:48%}
 .tabla td.v{font-family:var(--cond);font-weight:500;font-size:1.7rem;color:#0E1A24;text-align:right;
 white-space:nowrap}
 .tabla td.u{font-family:var(--cond);font-size:1rem;letter-spacing:.08em;color:var(--cian);width:22%}
+
+.prev svg{width:auto;max-width:100%;height:auto;max-height:none}
+.prev .marco{fill:#fff;stroke:var(--linea-suave);stroke-width:1}
+.prev .nom{font-size:16px;font-weight:600;fill:#0E1A24;letter-spacing:.1em;text-transform:uppercase}
+.prev .meta{font-size:13px;opacity:.8}
+.prev .dato{font-size:13px;fill:var(--cian)}
+.prev .pref{fill:none;stroke:var(--amarillo);stroke-width:1.2}
+.prev .srv{fill:#fff;stroke:var(--linea);stroke-width:1.4}
+.prev .lc{stroke:var(--cian);fill:none;stroke-width:1.4}
+.prev .pc{fill:var(--cian)}
 
 @media (max-width:820px){
 .caj{grid-template-columns:repeat(2,1fr)}
@@ -343,3 +354,184 @@ def estilo_figura(figura):
     figura.update_yaxes(gridcolor="rgba(27,42,56,.18)", griddash="dot", linecolor=LINEA,
                         linewidth=1, zeroline=False)
     return figura
+
+
+# --------------------------------------------------------------------------
+# Vista previa del sistema (pestaña Configuración, antes de simular)
+# --------------------------------------------------------------------------
+_MAX_SERVIDORES_DIBUJADOS = 6
+_MAX_COLAS_DIBUJADAS = 6
+
+
+def _niveles(config: dict) -> dict[str, int]:
+    """Columna de cada estación: 0 para la de entrada, +1 por cada paso de la ruta.
+
+    Si una estación se alcanza por dos caminos, queda en la columna más lejana,
+    para que todas las flechas vayan de izquierda a derecha.
+    """
+    estaciones = {e["id"]: e for e in config["estaciones"]}
+    entrada = config["simulacion"].get("estacion_entrada") or config["estaciones"][0]["id"]
+    nivel = {entrada: 0}
+    pendientes = [entrada]
+    while pendientes:  # la configuración válida no tiene ciclos, así que esto termina
+        actual = pendientes.pop(0)
+        for salida in estaciones[actual].get("salidas") or []:
+            destino = salida["hacia"]
+            if nivel.get(destino, -1) < nivel[actual] + 1:
+                nivel[destino] = nivel[actual] + 1
+                pendientes.append(destino)
+    for estacion_id in estaciones:  # estaciones a las que no llega nadie: primera columna
+        nivel.setdefault(estacion_id, 0)
+    return nivel
+
+
+def _centro(y: float, alto: float) -> float:
+    """Altura de la línea de llegada dentro de una caja (debajo del nombre)."""
+    return y + 26 + alto / 2
+
+
+def _servicio_corto(servicio: dict) -> str:
+    if servicio.get("tipo") == "uniforme":
+        return f"unif. {servicio['min']:g}–{servicio['max']:g}"
+    return f"exp. {servicio['media']:g}"
+
+
+def esquema_sistema(config: dict) -> str:
+    """Dibuja (SVG) las estaciones de una configuración válida, con sus colas,
+    servidores, rutas y probabilidades. No simula nada: solo lee ``config``.
+
+    Usar solo con configuraciones que pasaron ``validar_config``.
+    """
+    estaciones = config["estaciones"]
+    nivel = _niveles(config)
+    columnas: dict[int, list[dict]] = {}
+    for estacion in estaciones:
+        columnas.setdefault(nivel[estacion["id"]], []).append(estacion)
+
+    ancho_caja, separacion_x, separacion_y = 260, 110, 30
+    x_inicio, y_inicio = 96, 40
+    y_paso_alto = 16  # carril por encima de las cajas para rutas que se saltan estaciones
+    posiciones = {}
+    alto_total = 0
+    for columna, grupo in sorted(columnas.items()):
+        y = y_inicio
+        for estacion in grupo:
+            n_colas = min(estacion["colas"].get("cantidad") or 1, _MAX_COLAS_DIBUJADAS)
+            n_servidores = min(len(estacion["servidores"]), _MAX_SERVIDORES_DIBUJADOS)
+            paso_cola = 40 if estacion["colas"]["tipo"] == "preferencial" else 32
+            alto = 86 + max(n_colas * paso_cola, n_servidores * 36)
+            x = x_inicio + columna * (ancho_caja + separacion_x)
+            posiciones[estacion["id"]] = (x, y, alto)
+            y += alto + separacion_y
+        alto_total = max(alto_total, y)
+    ancho_total = x_inicio + (max(columnas) + 1) * (ancho_caja + separacion_x) - 10
+
+    partes = []
+    for estacion in estaciones:
+        x, y, alto = posiciones[estacion["id"]]
+        partes.append(_caja_estacion(estacion, x, y, ancho_caja, alto))
+
+    # llegada de clientes a la estación de entrada
+    entrada = config["simulacion"].get("estacion_entrada") or estaciones[0]["id"]
+    x, y, alto = posiciones[entrada]
+    yc = _centro(y, alto)
+    lam = config["simulacion"]["llegada"]["lambda_por_hora"]
+    partes.append(f"<line class='lc' x1='4' y1='{yc}' x2='{x - 4}' y2='{yc}'/>"
+                  f"<polygon class='pc' points='{x - 2},{yc} {x - 9},{yc - 4} {x - 9},{yc + 4}'/>")
+    partes.append(f"<text class='dato' x='6' y='{yc - 10}'>λ = {lam:g}/h</text>")
+
+    # rutas entre estaciones y salidas del sistema
+    for estacion in estaciones:
+        x, y, alto = posiciones[estacion["id"]]
+        x_sal, y_sal = x + ancho_caja, _centro(y, alto)
+        salidas = estacion.get("salidas") or []
+        if not salidas:
+            partes.append(f"<line class='l' x1='{x_sal}' y1='{y_sal}' x2='{x_sal + 34}' y2='{y_sal}'/>"
+                          + _flecha(x_sal + 40, y_sal))
+            partes.append(f"<text x='{x_sal + 6}' y='{y_sal - 9}'>sale</text>")
+            continue
+        for salida in salidas:
+            xd, yd, alto_d = posiciones[salida["hacia"]]
+            y_dest = _centro(yd, alto_d)
+            x_medio = x_sal + separacion_x / 2
+            if nivel[salida["hacia"]] - nivel[estacion["id"]] > 1:
+                # se salta estaciones: va por encima de las cajas para no atravesarlas
+                ruta = (f"M{x_sal},{y_sal} H{x_medio} V{y_paso_alto} "
+                        f"H{xd - separacion_x / 2} V{y_dest} H{xd - 6}")
+            else:
+                ruta = f"M{x_sal},{y_sal} H{x_medio} V{y_dest} H{xd - 6}"
+            partes.append(f"<path class='l' d='{ruta}'/>" + _flecha(xd - 1, y_dest))
+            partes.append(f"<text class='dato' x='{x_sal + 6}' y='{y_sal - 9 if y_dest <= y_sal else y_sal + 18}'>"
+                          f"p = {salida['probabilidad']:g}</text>")
+    return (f"<svg width='{ancho_total}' height='{alto_total}' viewBox='0 0 {ancho_total} {alto_total}' role='img' "
+            f"aria-label='Vista previa del sistema'>{''.join(partes)}</svg>")
+
+
+def _caja_estacion(estacion: dict, x: float, y: float, ancho: float, alto: float) -> str:
+    """Una estación de la vista previa: nombre, colas vacías y servidores."""
+    colas = estacion["colas"]
+    servidores = estacion["servidores"]
+    tipo = colas["tipo"]
+    n_colas = colas.get("cantidad") or 1
+    partes = [f"<rect class='marco' x='{x}' y='{y}' width='{ancho}' height='{alto}'/>",
+              f"<text class='nom' x='{x + 12}' y='{y + 24}'>{_e(estacion['id'])}</text>"]
+    servicios = sorted({_servicio_corto(s["servicio"]) for s in servidores})
+    meta = (f"{len(servidores)} servidor{'es' if len(servidores) != 1 else ''} · "
+            + (" / ".join(servicios[:3]) + (" …" if len(servicios) > 3 else "")))
+    partes.append(f"<text class='meta' x='{x + 12}' y='{y + 42}'>{_e(meta)}</text>")
+
+    cy = _centro(y, alto)
+    dibujadas = min(n_colas, _MAX_COLAS_DIBUJADAS)
+    paso_cola = 40 if tipo == "preferencial" else 32
+    ys_colas = [cy + (i - (dibujadas - 1) / 2) * paso_cola for i in range(dibujadas)]
+    n_srv = min(len(servidores), _MAX_SERVIDORES_DIBUJADOS)
+    ys_srv = [cy + (j - (n_srv - 1) / 2) * 36 for j in range(n_srv)]
+    x_cola, celdas, paso = x + 34, 4, 17
+    x_fin_cola = x_cola + celdas * paso
+    x_srv = x + ancho - 40
+
+    if dibujadas > 1:  # reparto de la llegada entre las colas
+        partes.append(f"<circle class='pc' cx='{x + 16}' cy='{cy}' r='3'/>")
+        for yq in ys_colas:
+            partes.append(f"<path class='lc' d='M{x + 16},{cy} L{x + 24},{yq} H{x_cola - 4}'/>")
+        if colas.get("reparticion"):
+            partes.append(f"<text class='meta' x='{x + 12}' y='{min(ys_colas) - 14}'>"
+                          f"{_e(colas['reparticion'])}</text>")
+    else:
+        partes.append(f"<line class='lc' x1='{x + 2}' y1='{cy}' x2='{x_cola - 4}' y2='{cy}'/>")
+
+    for i, yq in enumerate(ys_colas):
+        preferencial = tipo == "preferencial" and i == 0
+        clase = "pref" if preferencial else "celda"
+        for k in range(celdas):
+            partes.append(f"<rect class='{clase}' x='{x_cola + k * paso}' y='{yq - 8}' width='14' height='16'/>")
+        if tipo == "preferencial":
+            partes.append(f"<text class='meta' x='{x_cola}' y='{yq - 12}'>"
+                          f"{'preferencial' if preferencial else 'normal'}</text>")
+    if n_colas > dibujadas:
+        partes.append(f"<text class='meta' x='{x_cola}' y='{max(ys_colas) + 24}'>+{n_colas - dibujadas} colas</text>")
+
+    una_por_servidor = tipo == "multiple" and n_colas == len(servidores) and n_colas <= _MAX_COLAS_DIBUJADAS
+    x_bus = x_fin_cola + 14
+    if una_por_servidor:
+        for yq, ys in zip(ys_colas, ys_srv):
+            partes.append(f"<path class='l' d='M{x_fin_cola},{yq} L{x_srv - 20},{ys}'/>" + _flecha(x_srv - 15, ys))
+    else:
+        for yq in ys_colas:
+            partes.append(f"<line class='l' x1='{x_fin_cola}' y1='{yq}' x2='{x_bus}' y2='{yq}'/>")
+        todas = ys_colas + ys_srv
+        partes.append(f"<line class='l' x1='{x_bus}' y1='{min(todas)}' x2='{x_bus}' y2='{max(todas)}'/>")
+        for ys in ys_srv:
+            partes.append(f"<line class='l' x1='{x_bus}' y1='{ys}' x2='{x_srv - 20}' y2='{ys}'/>" + _flecha(x_srv - 15, ys))
+    for j, ys in enumerate(ys_srv):
+        partes.append(f"<circle class='srv' cx='{x_srv}' cy='{ys}' r='14'/>")
+        partes.append(f"<text class='fuerte' x='{x_srv}' y='{ys + 5}' text-anchor='middle'>S{j + 1}</text>")
+    if len(servidores) > n_srv:
+        partes.append(f"<text class='meta' x='{x_srv}' y='{max(ys_srv) + 32}' text-anchor='middle'>"
+                      f"+{len(servidores) - n_srv}</text>")
+    return "".join(partes)
+
+
+def vista_previa(config: dict) -> None:
+    """Muestra el esquema de la configuración. ``config`` debe ser válida."""
+    st.markdown(f"<div class='esq prev'>{esquema_sistema(config)}</div>", unsafe_allow_html=True)
