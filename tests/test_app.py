@@ -344,3 +344,28 @@ def test_crear_grafica_comparacion_colas_con_datos_resalta_mayor():
     assert fig.layout.xaxis.ticktext[1] == "cola_2 ★"
     assert fig.layout.title.text == "Comparación de colas (Mayor: cola_2)"
     assert fig.layout.yaxis.title.text == "Clientes"
+
+
+def test_vista_previa_aparece_con_la_configuracion_valida():
+    app = AppTest.from_file("../src/app.py", default_timeout=15).run()
+
+    assert not app.exception
+    assert any(sub.value == "Vista previa del sistema" for sub in app.subheader)
+    assert any("Vista previa del sistema" in md.value and "cajeros" in md.value for md in app.markdown)
+
+
+def test_vista_previa_de_un_ejemplo_muestra_sus_estaciones():
+    app = AppTest.from_file("../src/app.py", default_timeout=15).run()
+    app.selectbox(key="ejemplo_config").set_value("07_secuencial_preferencial.json").run()
+
+    svg = next(md.value for md in app.markdown if "aria-label='Vista previa del sistema'" in md.value)
+    assert "triaje" in svg and "especialistas" in svg and "p = 1" in svg
+
+
+def test_vista_previa_se_oculta_si_la_configuracion_es_invalida():
+    app = AppTest.from_file("../src/app.py", default_timeout=15).run()
+    app.text_input(key="estacion_1_id").set_value("").run()
+
+    assert not app.exception
+    assert not any("aria-label='Vista previa del sistema'" in md.value for md in app.markdown)
+    assert any("La vista previa aparece cuando la configuración es válida" in c.value for c in app.caption)
