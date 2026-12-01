@@ -1,4 +1,5 @@
 """Interfaz Streamlit para configurar y consultar simulaciones de colas."""
+import json
 import sys
 from pathlib import Path
 
@@ -12,12 +13,23 @@ _RAIZ_PROYECTO = str(Path(__file__).resolve().parents[1])
 if _RAIZ_PROYECTO not in sys.path:
     sys.path.insert(0, _RAIZ_PROYECTO)
 
-from config import validar_config  # noqa: E402
+from src.config import validar_config  # noqa: E402
 from src.engine import simular  # noqa: E402
+from src.estilo import (  # noqa: E402
+    AMARILLO, CIAN, aplicar_estilo, cabecera, cajetin, estacion_dibujable, estilo_figura,
+)
+from src.estilo import estacion as ficha_estacion  # noqa: E402
 
 
 TIPOS_COLA = {"Única": "unica", "Múltiple": "multiple", "Preferencial": "preferencial"}
-COLUMNAS_ESTACION = ["Estación", "Espera promedio (min)","Atención promedio (min)","Cola promedio","Cola máxima", "Cola más larga"] 
+DIRECTORIO_EJEMPLOS = Path(_RAIZ_PROYECTO) / "examples" / "configs_ejemplo"
+COLUMNAS_ESTACION = ["Estación", "Espera promedio (min)","Atención promedio (min)","Cola promedio","Cola máxima", "Cola más larga"]
+# Formato de la tabla por estación: solo cambia cómo se ven los números (2 decimales),
+# los valores del DataFrame siguen completos.
+FORMATO_TABLA_ESTACION = {
+    columna: st.column_config.NumberColumn(format="%.2f")
+    for columna in ("Espera promedio (min)", "Atención promedio (min)", "Cola promedio")
+}
 
 def _capturar_servicio(prefijo: str, numero: int) -> dict:
     """Captura la distribución de servicio configurada para un servidor."""
@@ -268,6 +280,40 @@ def tabla_por_estacion(metricas: dict) -> pd.DataFrame:
         return tabla_resultante
 
 
+def mostrar_utilizacion_servidores(por_estacion: dict) -> None:
+    """Muestra la utilización por servidor de cada estación del resultado."""
+    st.subheader("Utilización por servidor")
+    if not por_estacion:
+        st.info("Aún no hay datos de utilización por servidor.")
+        return
+
+    for estacion_id, metricas_estacion in por_estacion.items():
+        st.markdown(f"**{estacion_id}**")
+        por_servidor = metricas_estacion.get("por_servidor", {})
+        if not por_servidor:
+            st.caption("Sin datos de servidores para esta estación.")
+            continue
+
+        for servidor_id, metricas_servidor in por_servidor.items():
+            utilizacion = metricas_servidor.get("utilizacion")
+            if (
+                isinstance(utilizacion, bool)
+                or not isinstance(utilizacion, (int, float))
+                or not 0 <= utilizacion <= 1
+            ):
+                st.warning(f"Utilización inválida para {estacion_id} / {servidor_id}.")
+                continue
+
+            porcentaje = f"{utilizacion:.1%}"
+            saturado = utilizacion > 0.85
+            etiqueta = f"{servidor_id}{' · SATURADO' if saturado else ''}"
+            col_metrica, col_barra = st.columns([1, 3])
+            col_metrica.metric(etiqueta, porcentaje)
+            col_barra.progress(
+                utilizacion, text="Saturado (> 85 %)" if saturado else porcentaje,
+            )
+
+
 def mostrar_resultados(resultado: dict | None = None) -> None:
     """Muestra los resultados de la simulación o vistas vacías si no hay datos."""
     if resultado is None and "resultado" in st.session_state:
@@ -282,18 +328,30 @@ def mostrar_resultados(resultado: dict | None = None) -> None:
     c_sistema = sistema.get("clientes_promedio_en_sistema")
     atendidos = sistema.get("clientes_totales_atendidos")
 
+    if metricas:
+        datos_corrida = resultado.get("resultado", resultado)
+        cajetin([
+            ("Simulación", datos_corrida.get("simulacion_id", "—")),
+            ("Duración total", f"{datos_corrida.get('duracion_total_minutos', 0):.1f} min"),
+            ("Estaciones", str(len(metricas.get("por_estacion", {})))),
+            ("Servidores", str(sum(len(e.get("por_servidor", {})) for e in metricas.get("por_estacion", {}).values()))),
+        ])
+
     metrica_1, metrica_2, metrica_3 = st.columns(3)
     metrica_1.metric("Tiempo promedio en sistema", f"{t_sistema:.2f} min" if t_sistema is not None else "—")
     metrica_2.metric("Clientes promedio en sistema", f"{c_sistema:.2f}" if c_sistema is not None else "—")
     metrica_3.metric("Clientes atendidos", str(atendidos) if atendidos is not None else "—")
 
     st.subheader("Resumen por estación")
-    st.dataframe(tabla_por_estacion(metricas) if metricas else pd.DataFrame(columns=COLUMNAS_ESTACION), hide_index=True, width="stretch")
+    st.dataframe(
+        tabla_por_estacion(metricas) if metricas else pd.DataFrame(columns=COLUMNAS_ESTACION),
+        hide_index=True, width="stretch", column_config=FORMATO_TABLA_ESTACION,
+    )
 
+    por_estacion = metricas.get("por_estacion", {})
     colas, servidores = st.columns(2)
     with colas:
         st.subheader("Comparación de colas")
-        por_estacion = metricas.get("por_estacion", {})
         if por_estacion:
             estaciones_disponibles = list(por_estacion.keys())
             if len(estaciones_disponibles) > 1:
@@ -308,84 +366,106 @@ def mostrar_resultados(resultado: dict | None = None) -> None:
             por_cola = datos_estacion.get("por_cola", {})
             cola_mas_larga = datos_estacion.get("cola_mas_larga")
             fig_colas = crear_grafica_comparacion_colas(por_cola, cola_mas_larga)
-            st.plotly_chart(fig_colas)
+            # Solo para mostrarla: colores del tema por métrica (la leyenda sigue
+            # coincidiendo) sin tocar el borde ni la ★ de la cola más larga.
+            for traza, color in zip(fig_colas.data, (CIAN, AMARILLO)):
+                traza.marker.color = color
+            st.plotly_chart(estilo_figura(fig_colas))
             if cola_mas_larga:
                 st.caption(f"Cola más larga en {estacion_sel}: **{cola_mas_larga}**")
         else:
             fig_vacia = crear_grafica_comparacion_colas()
-            st.plotly_chart(fig_vacia)
+            st.plotly_chart(estilo_figura(fig_vacia))
 
     with servidores:
-        st.subheader("Utilización por servidor")
-        st.plotly_chart(
-            go.Figure().update_layout(xaxis_title="Servidor", yaxis_title="Utilización (%)"),
+        mostrar_utilizacion_servidores(por_estacion)
+
+    dibujables = {e: d for e, d in por_estacion.items() if estacion_dibujable(d)}
+    if dibujables:
+        st.subheader("Esquema de cada estación")
+        st.caption("Llegadas → colas (celdas llenas = longitud máxima) → servidores (anillo = utilización).")
+        for numero, (estacion_id, datos) in enumerate(dibujables.items(), start=1):
+            ficha_estacion(numero, estacion_id, datos)
+
+
+def capturar_configuracion() -> dict:
+    """Lee el formulario y devuelve una configuración del escenario personalizado."""
+    st.subheader("Datos de la simulación")
+    nombre = st.text_input("Nombre de la simulación", value="", key="nombre_simulacion")
+    metodo_ui = st.selectbox(
+        "Método", ["Método 1 (paralelo)", "Método 2 (secuencial)"], key="metodo"
+    )
+    col_duracion, col_semilla, col_llegadas = st.columns(3)
+    duracion = col_duracion.number_input("Duración (min)", min_value=1, value=480, step=1)
+    semilla = col_semilla.number_input("Semilla", min_value=0, value=42, step=1)
+    llegadas = col_llegadas.number_input(
+        "Llegadas por hora", min_value=0.1, value=40.0, step=1.0
+    )
+
+    metodo = "paralelo" if metodo_ui == "Método 1 (paralelo)" else "secuencial"
+    cantidad_estaciones = 1
+    if metodo == "secuencial":
+        cantidad_estaciones = int(st.number_input(
+            "Número de estaciones", min_value=2, value=2, step=1,
+            key="cantidad_estaciones",
+        ))
+
+    estaciones = []
+    for indice in range(cantidad_estaciones):
+        if indice == 0:
+            id_default = "cajeros"
+        elif indice == 1:
+            id_default = "atencion"
+        else:
+            id_default = f"estacion_{indice + 1}"
+        nombre_estacion = f"Estación {indice + 1}"
+        estaciones.append(configurar_estacion(
+            nombre_estacion, f"estacion_{indice + 1}", id_default
+        ))
+
+    estacion_entrada = None
+    if metodo == "secuencial":
+        configurar_salidas(estaciones)
+        ids = [estacion["id"] for estacion in estaciones]
+        estacion_entrada = st.selectbox(
+            "Estación de entrada", ids, key="estacion_entrada"
         )
+
+    proporcion_preferencial = None
+    if any(estacion["colas"]["tipo"] == "preferencial" for estacion in estaciones):
+        proporcion_preferencial = st.number_input(
+            "Proporción de clientes preferenciales",
+            min_value=0.01,
+            max_value=0.99,
+            value=0.2,
+            step=0.05,
+            key="proporcion_preferencial",
+        )
+
+    return construir_config(
+        nombre, metodo, duracion, semilla, llegadas, estaciones,
+        estacion_entrada, proporcion_preferencial,
+    )
 
 
 def main() -> None:
     st.set_page_config(page_title="Simulación de colas", page_icon="📊", layout="wide")
-    st.title("Simulación de sistemas de colas")
+    aplicar_estilo()
+    cabecera()
     st.write("Configura un escenario y revisa cómo se presentan los resultados de la simulación.")
     configuracion_tab, resultados_tab = st.tabs(["Configuración", "Resultados"])
 
     with configuracion_tab:
         st.caption("Los tiempos se expresan en minutos y la tasa de llegada en clientes por hora.")
-        st.subheader("Datos de la simulación")
-        nombre = st.text_input("Nombre de la simulación", value="", key="nombre_simulacion")
-        metodo_ui = st.selectbox(
-            "Método", ["Método 1 (paralelo)", "Método 2 (secuencial)"], key="metodo"
+        ejemplos = sorted(ruta.name for ruta in DIRECTORIO_EJEMPLOS.glob("*.json"))
+        ejemplo = st.selectbox(
+            "Escenario", [None, *ejemplos], key="ejemplo_config",
+            format_func=lambda nombre: Path(nombre).stem.replace("_", " ") if nombre else "Personalizado",
         )
-        col_duracion, col_semilla, col_llegadas = st.columns(3)
-        duracion = col_duracion.number_input("Duración (min)", min_value=1, value=480, step=1)
-        semilla = col_semilla.number_input("Semilla", min_value=0, value=42, step=1)
-        llegadas = col_llegadas.number_input(
-            "Llegadas por hora", min_value=0.1, value=40.0, step=1.0
-        )
-
-        metodo = "paralelo" if metodo_ui == "Método 1 (paralelo)" else "secuencial"
-        cantidad_estaciones = 1
-        if metodo == "secuencial":
-            cantidad_estaciones = int(st.number_input(
-                "Número de estaciones", min_value=2, value=2, step=1,
-                key="cantidad_estaciones",
-            ))
-
-        estaciones = []
-        for indice in range(cantidad_estaciones):
-            if indice == 0:
-                id_default = "cajeros"
-            elif indice == 1:
-                id_default = "atencion"
-            else:
-                id_default = f"estacion_{indice + 1}"
-            nombre_estacion = f"Estación {indice + 1}"
-            estaciones.append(configurar_estacion(
-                nombre_estacion, f"estacion_{indice + 1}", id_default
-            ))
-
-        estacion_entrada = None
-        if metodo == "secuencial":
-            configurar_salidas(estaciones)
-            ids = [estacion["id"] for estacion in estaciones]
-            estacion_entrada = st.selectbox(
-                "Estación de entrada", ids, key="estacion_entrada"
-            )
-
-        proporcion_preferencial = None
-        if any(estacion["colas"]["tipo"] == "preferencial" for estacion in estaciones):
-            proporcion_preferencial = st.number_input(
-                "Proporción de clientes preferenciales",
-                min_value=0.01,
-                max_value=0.99,
-                value=0.2,
-                step=0.05,
-                key="proporcion_preferencial",
-            )
-
-        config = construir_config(
-            nombre, metodo, duracion, semilla, llegadas, estaciones,
-            estacion_entrada, proporcion_preferencial,
-        )
+        if ejemplo is None:
+            config = capturar_configuracion()
+        else:
+            config = json.loads((DIRECTORIO_EJEMPLOS / ejemplo).read_text(encoding="utf-8"))
 
         col_generar, col_simular = st.columns(2)
         if col_generar.button("Generar JSON", key="generar_configuracion"):

@@ -5,7 +5,7 @@ Responsables: Equipo 3 (Métricas).
 Corre los ejercicios del curso con simular(config), el mismo recorrido que usa
 la interfaz (motor + calcular_metricas), durante 200 000 minutos, y compara las
 métricas con los valores teóricos del estado estable. Las configuraciones están
-en examples/validacion/ y la tabla de resultados en docs/metricas.md.
+en examples/validacion_ex_libro/ y la tabla de resultados en docs/metricas.md.
 
 Fórmulas (λ y tiempos en minutos):
 - M/M/1:  Lq = ρ² / (1 - ρ), con ρ = λ · E[S]
@@ -23,7 +23,7 @@ CARPETA = Path(__file__).resolve().parents[1] / "examples" / "validacion_ex_libr
 
 
 def _simular(nombre: str) -> dict:
-    """Corre un ejercicio de examples/validacion/ y devuelve el resultado completo."""
+    """Corre un ejercicio de examples/validacion_ex_libro/ y devuelve el resultado completo."""
     config = json.loads((CARPETA / nombre).read_text(encoding="utf-8"))
     return simular(config)["resultado"]
 

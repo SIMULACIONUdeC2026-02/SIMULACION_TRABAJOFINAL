@@ -161,7 +161,7 @@ las métricas calculadas a mano en `examples/resultados_ejemplo/`.
 `tests/test_validacion_teorica.py` corre los ejercicios del curso con
 `simular(config)` (motor + `calcular_metricas`, lo mismo que usa la interfaz)
 durante **200 000 minutos** y compara con el estado estable teórico. Las
-configuraciones están en `examples/validacion/`.
+configuraciones están en `examples/validacion_ex_libro/`.
 
 Fórmulas usadas (λ y tiempos en minutos):
 
