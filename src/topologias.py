@@ -243,48 +243,148 @@ def _paralelo_cola_unica(
 
 
 # --------------------------------------------------------------------------
-# Paralelo: colas múltiples con múltiples servidores · Responsable: (asignar)
+# Paralelo: colas múltiples con múltiples servidores · Responsable: PedroP
 # --------------------------------------------------------------------------
 
-def _paralelo_colas_multiples(**parametros) -> dict:
+def _paralelo_colas_multiples(
+    *,
+    lambda_por_hora: int | float = 40,
+    n_servidores: int = 3,
+    n_colas: int = 3,
+    media_servicio: int | float = 4,
+    reparticion: str = "round_robin",
+    duracion_minutos: int | float = 480,
+    semilla: int = 42,
+) -> dict:
     """
     Variante 2: método paralelo, colas múltiples con múltiples servidores.
 
-    Con los valores por defecto debe reproducir
+    Con los valores por defecto reproduce
     examples/configs_ejemplo/02_paralelo_colas_multiples.json
     (3 servidores exponenciales de media 4, 3 colas con reparto "round_robin").
 
-    Parámetros sugeridos: lambda_por_hora, n_servidores, n_colas,
-    media_servicio, reparticion ("round_robin", "mas_corta" o "aleatoria"),
-    duracion_minutos, semilla.
-    Valida estabilidad con _verificar_estabilidad.
+    Antes de construir la configuración, valida los parámetros y verifica
+    la condición de estabilidad:
+        ρ = (λ/60 · media_servicio) / n_servidores < 1.
     """
-    raise NotImplementedError(
-        "La combinación metodo='paralelo', "
-        "variante='colas_multiples_multiples_servidores' aún no está implementada."
-    )
+    # --- Validación de parámetros --------------------------------------------
+    _validar_entero_minimo("n_servidores", n_servidores, minimo=2)
+    _validar_entero_minimo("n_colas", n_colas, minimo=2)
+    if n_colas != n_servidores:
+        raise ValueError(
+            f"n_colas ({n_colas}) debe ser igual a n_servidores ({n_servidores}) "
+            "en la variante de colas múltiples con múltiples servidores"
+        )
+    _validar_numero_positivo("lambda_por_hora", lambda_por_hora)
+    _validar_numero_positivo("media_servicio", media_servicio)
+    _validar_numero_positivo("duracion_minutos", duracion_minutos)
+    _validar_semilla(semilla)
+
+    reparticiones_validas = ("round_robin", "mas_corta", "aleatoria")
+    if reparticion not in reparticiones_validas:
+        raise ValueError(
+            f"reparticion debe ser una de {reparticiones_validas}, "
+            f"recibido: {reparticion!r}"
+        )
+
+    # --- Validación de estabilidad -------------------------------------------
+    _verificar_estabilidad(lambda_por_hora, media_servicio, n_servidores)
+
+    # --- Configuración completa ----------------------------------------------
+    return {
+        "simulacion": {
+            "nombre": "Ejemplo - Método 1, colas múltiples, múltiples servidores",
+            "metodo": "paralelo",
+            "duracion_minutos": duracion_minutos,
+            "semilla": semilla,
+            "llegada": {
+                "distribucion": "poisson",
+                "lambda_por_hora": lambda_por_hora,
+            },
+        },
+        "estaciones": [
+            {
+                "id": "cajeros",
+                "nombre": "Atención de cajeros",
+                "servidores": _servidores_exponenciales(n_servidores, media_servicio),
+                "colas": {
+                    "tipo": "multiple",
+                    "cantidad": n_colas,
+                    "reparticion": reparticion,
+                },
+                "salidas": [],
+            }
+        ],
+    }
 
 
 # --------------------------------------------------------------------------
-# Paralelo: colas múltiples con servidor único · Responsable: (asignar)
+# Paralelo: colas múltiples con servidor único · Responsable: PedroP
 # --------------------------------------------------------------------------
 
-def _paralelo_servidor_unico(**parametros) -> dict:
+def _paralelo_servidor_unico(
+    *,
+    lambda_por_hora: int | float = 40,
+    n_colas: int = 2,
+    media_servicio: int | float = 1,
+    reparticion: str = "mas_corta",
+    duracion_minutos: int | float = 480,
+    semilla: int = 42,
+) -> dict:
     """
     Variante 4: método paralelo, varias colas atendidas por un solo servidor.
 
-    Con los valores por defecto debe reproducir
+    Con los valores por defecto reproduce
     examples/configs_ejemplo/04_paralelo_servidor_unico.json
     (1 servidor exponencial de media 1, 2 colas con reparto "mas_corta").
 
-    Parámetros sugeridos: lambda_por_hora, n_colas, media_servicio,
-    reparticion, duracion_minutos, semilla.
-    Valida estabilidad con _verificar_estabilidad(..., n_servidores=1).
+    Antes de construir la configuración, valida los parámetros y verifica
+    la condición de estabilidad con un único servidor:
+        ρ = (λ/60 · media_servicio) / 1 < 1.
     """
-    raise NotImplementedError(
-        "La combinación metodo='paralelo', "
-        "variante='colas_multiples_servidor_unico' aún no está implementada."
-    )
+    # --- Validación de parámetros --------------------------------------------
+    _validar_entero_minimo("n_colas", n_colas, minimo=2)
+    _validar_numero_positivo("lambda_por_hora", lambda_por_hora)
+    _validar_numero_positivo("media_servicio", media_servicio)
+    _validar_numero_positivo("duracion_minutos", duracion_minutos)
+    _validar_semilla(semilla)
+
+    reparticiones_validas = ("round_robin", "mas_corta", "aleatoria")
+    if reparticion not in reparticiones_validas:
+        raise ValueError(
+            f"reparticion debe ser una de {reparticiones_validas}, "
+            f"recibido: {reparticion!r}"
+        )
+
+    # --- Validación de estabilidad -------------------------------------------
+    _verificar_estabilidad(lambda_por_hora, media_servicio, 1)
+
+    # --- Configuración completa ----------------------------------------------
+    return {
+        "simulacion": {
+            "nombre": "Ejemplo - Método 1, colas múltiples, servidor único",
+            "metodo": "paralelo",
+            "duracion_minutos": duracion_minutos,
+            "semilla": semilla,
+            "llegada": {
+                "distribucion": "poisson",
+                "lambda_por_hora": lambda_por_hora,
+            },
+        },
+        "estaciones": [
+            {
+                "id": "cajeros",
+                "nombre": "Atención de cajeros",
+                "servidores": _servidores_exponenciales(1, media_servicio),
+                "colas": {
+                    "tipo": "multiple",
+                    "cantidad": n_colas,
+                    "reparticion": reparticion,
+                },
+                "salidas": [],
+            }
+        ],
+    }
 
 
 # --------------------------------------------------------------------------
