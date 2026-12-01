@@ -47,6 +47,44 @@ calcular L dan lo mismo (lo comprueba `tests/test_metrics.py`). Si quedan
 clientes dentro al final, o salen después de `T`, la integración es más fiel
 porque los cuenta.
 
+## Cálculo de ocio (Issue #15)
+
+La estación se identifica por su `id` de texto (`estacion_id` en cada parada).
+Dentro de cada estación, un servidor se identifica por su posición, empezando
+por 1, en la lista `servidores` de la configuración. Esa posición es
+`servidor_asignado` en las paradas y se refleja en las claves `servidor_N` del
+resultado; no se usa el `id` de texto del servidor para indexar estas métricas.
+
+Para cada servidor, el intervalo de atención de una parada va de
+`tiempo_inicio_servicio` a `tiempo_fin_servicio`. El tiempo ocupado suma los
+minutos de esos intervalos que caen dentro de `[0, T]`, donde
+`T = duracion_total_minutos`. Los huecos antes del primer servicio, entre el fin
+de un servicio y el inicio del siguiente, y después del último servicio son
+minutos ociosos. En particular, el hueco entre servicios refleja el tiempo
+muerto del servidor mientras no tiene un cliente que atender, por ejemplo, el
+tiempo hasta la llegada del siguiente cliente cuando la cola está vacía.
+
+| Métrica | Función | Fórmula |
+|---|---|---|
+| `tiempo_ocioso_minutos` | `calculo_ocioso_servidor()` | `T - tiempo_ocupado_en_[0,T]` |
+| `utilizacion` | `calculo_ocioso_servidor()` | `tiempo_ocupado_en_[0,T] / T`, equivalente a `(T - tiempo_ocioso_minutos) / T` |
+| `clientes_atendidos` por servidor | `calculo_ocioso_servidor()` | paradas asignadas a ese servidor cuyo `tiempo_fin_servicio` está definido y es `<= T` |
+| `por_servidor` | `calculo_ocioso_estacion()` | una entrada `servidor_N` por cada posición de la lista `servidores` de la estación |
+
+Los intervalos se recortan a `[0, T]`: un servicio que termina después de `T`
+solo aporta el tramo hasta `T`, y uno que empieza en o después de `T` no aporta
+tiempo ocupado. Si `tiempo_fin_servicio` es `null`, se considera que el servicio
+sigue activo hasta `T`. Ese servicio no cuenta como atendido, porque no terminó
+dentro de la simulación. Un servicio que termina exactamente en `T` sí cuenta
+como atendido. Un cliente que sigue en cola (`tiempo_inicio_servicio: null` y
+`servidor_asignado: null`) no ocupa ningún servidor.
+
+`calculo_ocioso_estacion()` incluye también a los servidores sin servicios:
+para ellos `tiempo_ocioso_minutos = T`, `utilizacion = 0` y
+`clientes_atendidos = 0`. Ambas funciones reciben `duracion_total_minutos`, que
+debe ser mayor que 0 (`ValueError` en caso contrario). `paradas_por_estacion()`
+reúne las paradas filtrando por el `estacion_id` de texto.
+
 ## Colas (Issue #16)
 
 Una cola se identifica con `(estacion_id, cola_asignada)`. Un cliente está en
@@ -117,3 +155,63 @@ ejemplos de `examples/configs_ejemplo/`: el resultado pasa
 `validar_resultado(..., exigir_metricas=True)` y la L por Little coincide con la
 L por integración (el motor atiende a todos antes de `T`). También reproducen
 las métricas calculadas a mano en `examples/resultados_ejemplo/`.
+
+## Validación contra teoría (Issue #18)
+
+`tests/test_validacion_teorica.py` corre los ejercicios del curso con
+`simular(config)` (motor + `calcular_metricas`, lo mismo que usa la interfaz)
+durante **200 000 minutos** y compara con el estado estable teórico. Las
+configuraciones están en `examples/validacion_ex_libro/`.
+
+Fórmulas usadas (λ y tiempos en minutos):
+
+- M/M/1: `Lq = ρ² / (1 − ρ)`, con `ρ = λ · E[S]`.
+- M/G/1 (Pollaczek-Khinchine): `Lq = (λ² · Var[S] + ρ²) / (2 · (1 − ρ))`.
+- M/G/c (aproximación): `Lq ≈ Lq(M/M/c) · (1 + Cs²) / 2`, con
+  `Cs² = Var[S] / E[S]²` y `Lq(M/M/c)` por Erlang C.
+- Little: `Wq = Lq / λ`, `W = Wq + E[S]`, `L = λ · W`.
+
+### Ejercicio 5.12: dos estaciones en serie
+
+λ = 20 clientes/hora. Estación 1: M/M/1 con servicio exponencial de media
+2 min (ρ = 2/3). Estación 2: M/G/1 con servicio uniforme entre 1 y 2 min
+(ρ = 1/2). Las salidas de una M/M/1 también son Poisson, así que cada estación
+se analiza por separado. Semilla 12345, 66 865 clientes.
+
+| Métrica | Teoría | Simulación | Diferencia |
+|---|---|---|---|
+| Lq estación 1 | 1.3333 (4/3) | 1.4097 | +5.7 % |
+| Lq estación 2 | 0.2593 (7/27) | 0.2650 | +2.2 % |
+| Wq estación 1 (min) | 4.0000 | 4.2168 | +5.4 % |
+| Wq estación 2 (min) | 0.7778 | 0.7926 | +1.9 % |
+| ρ estación 1 | 0.6667 | 0.6744 | +1.2 % |
+| ρ estación 2 | 0.5000 | 0.5021 | +0.4 % |
+| W sistema (min) | 8.2778 | 8.5284 | +3.0 % |
+| L sistema | 2.7593 | 2.8511 | +3.3 % |
+
+La cola más larga es la de la estación 1 (Lq1 > Lq2), igual que en la teoría.
+La estación 1 es la que más se aleja: con ρ = 2/3 la cola de una M/M/1 varía
+mucho de un momento a otro, y con una sola corrida (una semilla) la diferencia
+queda cerca del 5 %. Las tolerancias del test son las mismas que usó Engine en
+`tests/test_engine.py` (7 % para Lq y Wq, 5 % para W y L).
+
+### Ejercicio 5.13: banco con 3 cajeros
+
+λ = 40 clientes/hora, una sola cola que alimenta a los 3 cajeros, transacción
+uniforme entre 0 y 1 min (M/G/3, E[S] = 0.5 min, ρ = 1/9). Semilla 2026,
+134 014 clientes.
+
+| Métrica | Teoría | Simulación | Diferencia |
+|---|---|---|---|
+| **W: tiempo promedio en el sistema (min)** | **0.5006** | **0.4986** | −0.4 % |
+| **L: clientes promedio en el sistema** | **0.3337** | **0.3341** | +0.1 % |
+| Lq | 0.0004 | 0.0005 | +0.0001 |
+| Wq (min) | 0.0006 | 0.0007 | +0.0001 |
+| Tiempo de atención (min) | 0.5000 | 0.4979 | −0.4 % |
+| ρ de cada cajero | 0.1111 | 0.1111 / 0.1111 / 0.1114 | ≤ 0.3 % |
+
+Respuesta del ejercicio: el tiempo promedio en el sistema es de unos
+**0.50 minutos (30 segundos)** y hay en promedio **0.33 clientes** en el banco.
+Con ρ = 1/9 casi nadie hace cola: W es prácticamente el tiempo de la
+transacción. Lq y Wq son tan pequeños que la diferencia relativa no dice nada;
+el test los compara con tolerancia absoluta (0.001).

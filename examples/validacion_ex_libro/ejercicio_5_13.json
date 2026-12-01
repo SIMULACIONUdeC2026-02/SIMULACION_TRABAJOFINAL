@@ -1,0 +1,24 @@
+{
+  "simulacion": {
+    "nombre": "Ejercicio 5.13 - Banco con 3 cajeros",
+    "metodo": "paralelo",
+    "duracion_minutos": 200000,
+    "semilla": 2026,
+    "llegada": {
+      "distribucion": "poisson",
+      "lambda_por_hora": 40
+    }
+  },
+  "estaciones": [
+    {
+      "id": "cajeros",
+      "nombre": "Cajeros (M/G/3, uniforme entre 0 y 1 min)",
+      "servidores": [
+        {"id": "c1", "servicio": {"tipo": "uniforme", "min": 0, "max": 1}},
+        {"id": "c2", "servicio": {"tipo": "uniforme", "min": 0, "max": 1}},
+        {"id": "c3", "servicio": {"tipo": "uniforme", "min": 0, "max": 1}}
+      ],
+      "colas": {"tipo": "unica", "cantidad": 1}
+    }
+  ]
+}

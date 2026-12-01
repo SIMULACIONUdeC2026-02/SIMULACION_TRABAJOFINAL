@@ -1,0 +1,33 @@
+{
+  "simulacion": {
+    "nombre": "Ejercicio 5.12 - Dos estaciones en serie",
+    "metodo": "secuencial",
+    "duracion_minutos": 200000,
+    "semilla": 12345,
+    "llegada": {
+      "distribucion": "poisson",
+      "lambda_por_hora": 20
+    },
+    "estacion_entrada": "estacion_1"
+  },
+  "estaciones": [
+    {
+      "id": "estacion_1",
+      "nombre": "Primera estación (M/M/1)",
+      "servidores": [
+        {"id": "s1_1", "servicio": {"tipo": "exponencial", "media": 2}}
+      ],
+      "colas": {"tipo": "unica", "cantidad": 1},
+      "salidas": [{"hacia": "estacion_2", "probabilidad": 1.0}]
+    },
+    {
+      "id": "estacion_2",
+      "nombre": "Segunda estación (M/G/1, uniforme entre 1 y 2 min)",
+      "servidores": [
+        {"id": "s2_1", "servicio": {"tipo": "uniforme", "min": 1, "max": 2}}
+      ],
+      "colas": {"tipo": "unica", "cantidad": 1},
+      "salidas": []
+    }
+  ]
+}
