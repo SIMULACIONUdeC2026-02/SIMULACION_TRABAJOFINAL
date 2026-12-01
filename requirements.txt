@@ -1,14 +1,14 @@
 # Motor de simulación
-simpy
+simpy==4.1.2
 numpy
 scipy
 
 # Análisis de resultados
-pandas
+pandas==3.1.2
 
 # Interfaz y gráficas
-streamlit>=1.49.0
-plotly
+streamlit==1.67.0
+plotly==7.2.0
 
 # Pruebas
-pytest
+pytest==9.2.0
